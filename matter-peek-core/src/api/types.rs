@@ -1142,8 +1142,8 @@ pub enum OtaProgress {
     Applying { version: u32 },
     /// The device reports that it runs `version`.
     Applied { version: u32 },
-    /// The device was told to apply an update, but does not run it: `reason`
-    /// says what it did.
+    /// The device gave up its download, or was told to apply an update but
+    /// does not run it: `reason` says what it did.
     Failed { reason: String },
 }
 

@@ -29,6 +29,7 @@ use rs_matter::dm::clusters::decl::operational_credentials::{
     self, OperationalCredentialsAttrReads as _, OperationalCredentialsAttrResponses as _,
     OperationalCredentialsClient as _,
 };
+use rs_matter::dm::clusters::ota_req::UpdateStateEnum;
 use rs_matter::im::{AttrPath, GenericPath, ImClient as _};
 use rs_matter::sc::ExchangeInitiator as _;
 use rs_matter::tlv::Nullable;
@@ -558,6 +559,15 @@ impl<'a, C: Crypto> Controller<'a, C> {
     /// [`OtaProvider::allow`](crate::ota::OtaProvider::allow)).
     pub async fn announce_ota_provider(&self, dev: DeviceHandle) -> Result<(), Error> {
         crate::ota::announce(self.matter, self.crypto, dev.fabric_index, dev.node_id).await
+    }
+
+    /// Read what the device's OTA Requestor does about an update; `None` if it
+    /// has none.
+    pub async fn read_ota_update_state(
+        &self,
+        dev: DeviceHandle,
+    ) -> Result<Option<UpdateStateEnum>, Error> {
+        crate::ota::update_state(self.matter, self.crypto, dev.fabric_index, dev.node_id).await
     }
 
     /// Open an enhanced commissioning window on the device for `timeout_secs`.

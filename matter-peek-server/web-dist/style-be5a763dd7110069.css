@@ -224,6 +224,8 @@ html, body { background: var(--bulma-scheme-main-bis); min-height: 100vh; }
 .device-update.is-done { border-color: hsla(var(--success-hsl), .3); background: hsla(var(--success-hsl), .1); }
 .device-update-icon { flex: none; display: inline-flex; color: var(--bulma-link); }
 .device-update.is-done .device-update-icon { color: var(--bulma-success); }
+.device-update.is-failed { border-color: hsla(var(--danger-hsl), .3); background: hsla(var(--danger-hsl), .08); }
+.device-update.is-failed .device-update-icon { color: var(--bulma-danger); }
 .device-update-text { flex: 1; min-width: 10rem; }
 .device-update-title { font-size: .9rem; font-weight: 600; color: var(--bulma-text-strong); }
 .device-update-status { font-size: .8rem; color: var(--bulma-text-weak); }

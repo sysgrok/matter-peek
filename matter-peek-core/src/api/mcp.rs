@@ -481,10 +481,11 @@ pub(crate) fn tool_list(caps: Caps) -> Vec<Value> {
             "ota_updates",
             "List the OTA updates devices asked us for in the last hour, the \
              latest per device: the image offered, the stage (offered, \
-             downloading with its percent and bytes, applying, applied, or not \
-             offered), how long it has run, how long since its last progress, \
-             and the time left estimated from the pace so far. A download with \
-             no progress for minutes has likely stalled. An update started with \
+             downloading with its percent and bytes, applying, applied, failed \
+             with why, or not offered), how long it has run, how long since its \
+             last progress, and the time left estimated from the pace so far. A \
+             download that stands still is checked on the device, and shows as \
+             failed once the device has given it up. An update started with \
              ota_update shows once the device asks for it.",
             json!({ "type": "object", "properties": {} }),
         ),

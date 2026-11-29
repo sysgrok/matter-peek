@@ -15,7 +15,7 @@ use rs_matter::dm::clusters::ota_prov::{
 };
 use rs_matter::dm::clusters::ota_req::{
     self, AnnouncementReasonEnum, OtaSoftwareUpdateRequestorAttrResponses as _,
-    OtaSoftwareUpdateRequestorClient as _,
+    OtaSoftwareUpdateRequestorClient as _, UpdateStateEnum,
 };
 use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::EndptId;
@@ -189,8 +189,8 @@ pub enum OtaEvent {
     Applying { node: OtaRequestorId, version: u32 },
     /// `node` reports that it runs `version` now.
     Applied { node: OtaRequestorId, version: u32 },
-    /// `node` was told to apply its update, but does not run it: `reason`
-    /// says what it did.
+    /// `node` gave up its download, or was told to apply its update but does
+    /// not run it: `reason` says what it did.
     Failed {
         node: OtaRequestorId,
         reason: String,
@@ -588,6 +588,51 @@ where
     }
 
     Ok(endpoint)
+}
+
+/// The `UpdateState` of the node's OTA Requestor, if it has one.
+pub async fn update_state<C>(
+    matter: &Matter<'_>,
+    crypto: C,
+    fab_idx: NonZeroU8,
+    node_id: u64,
+) -> Result<Option<UpdateStateEnum>, Error>
+where
+    C: Crypto,
+{
+    let path = AttrPath::from_gp(&GenericPath::new(
+        None,
+        Some(ota_req::FULL_CLUSTER.id),
+        Some(ota_req::AttributeId::UpdateState as _),
+    ));
+
+    let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
+    let mut chunk = exchange
+        .read_with(|msg| {
+            msg.attr_requests_from(core::slice::from_ref(&path))?
+                .fabric_filtered(true)?
+                .end()
+        })
+        .await?;
+
+    let mut state = None;
+
+    loop {
+        if state.is_none() {
+            let resp = chunk.response()?;
+            state = resp
+                .ota_software_update_requestor_read_resp()
+                .update_state()
+                .find_map(|(_, value)| value.ok());
+        }
+
+        match chunk.complete().await? {
+            Some(next) => chunk = next,
+            None => break,
+        }
+    }
+
+    Ok(state)
 }
 
 /// Copy `s` to the start of `buf`, returning the copy and the rest of `buf`.

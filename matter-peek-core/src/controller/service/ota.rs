@@ -14,6 +14,7 @@ use log::{info, warn};
 
 use rs_matter::crypto::Crypto;
 use rs_matter::dm::clusters::ota_prov::OtaRequestorId;
+use rs_matter::dm::clusters::ota_req::UpdateStateEnum;
 use rs_matter::persist::KvBlobStore;
 use rs_matter::utils::futures::{select, Either};
 use rs_matter::utils::sync::blocking::Mutex;
@@ -35,8 +36,18 @@ const APPLY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How often such a device is looked at meanwhile.
 const APPLY_POLL: Duration = Duration::from_secs(15);
 
-/// How long one look may take.
-const APPLY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a download is looked at.
+const DOWNLOAD_POLL: Duration = Duration::from_secs(15);
+
+/// How long a download may stand still before the device is asked whether it
+/// still runs it.
+const DOWNLOAD_STALL: Duration = Duration::from_secs(30);
+
+/// How long a download may stand still, whatever the device says.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// How long one look at a device may take.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// An OTA image file being uploaded in chunks: written as it arrives, and
 /// checked as it is.
@@ -92,7 +103,15 @@ pub(super) struct TrackedUpdate {
     last: Instant,
 }
 
-/// A device told to apply `version`, at `since`: see [`Ctx::follow_apply`].
+/// A device whose update is followed: see [`Ctx::run_ota_jobs`].
+pub(super) enum OtaJob {
+    /// It was offered an image: see [`Ctx::follow_download`].
+    Download(OtaRequestorId),
+    /// It was told to apply an update: see [`Ctx::follow_apply`].
+    Apply(ApplyJob),
+}
+
+/// A device told to apply `version`, at `since`.
 pub(super) struct ApplyJob {
     node: OtaRequestorId,
     version: u32,
@@ -331,25 +350,91 @@ impl<'a, C: Crypto, S: KvBlobStore + MaybeSend, O: OtaImageStore> Ctx<'a, C, S, 
             .map_err(|e| failed("cannot announce us to the device", e))
     }
 
-    /// Follow the devices told to apply an update, taking new ones from
-    /// `jobs`, until it closes.
-    pub(super) async fn run_apply_jobs(&self, jobs: async_channel::Receiver<ApplyJob>) {
+    /// Follow the devices downloading or told to apply an update, taking new
+    /// ones from `jobs`, until it closes.
+    pub(super) async fn run_ota_jobs(&self, jobs: async_channel::Receiver<OtaJob>) {
         let mut running = FuturesUnordered::new();
 
         loop {
             if running.is_empty() {
                 // An empty `FuturesUnordered` is ready at once (with `None`).
                 match jobs.recv().await {
-                    Ok(job) => running.push(self.follow_apply(job)),
+                    Ok(job) => running.push(self.follow(job)),
                     Err(_) => return,
                 }
             } else {
                 match select(jobs.recv(), running.next()).await {
-                    Either::First(Ok(job)) => running.push(self.follow_apply(job)),
+                    Either::First(Ok(job)) => running.push(self.follow(job)),
                     Either::First(Err(_)) => return,
                     Either::Second(_) => {}
                 }
             }
+        }
+    }
+
+    async fn follow(&self, job: OtaJob) {
+        match job {
+            OtaJob::Download(node) => self.follow_download(node).await,
+            OtaJob::Apply(job) => self.follow_apply(job).await,
+        }
+    }
+
+    /// Follow a device offered an image while it downloads it. A provider is
+    /// not told when a transfer breaks off, so a download that stands still is
+    /// looked up on the device: see [`stalled`].
+    async fn follow_download(&self, node: OtaRequestorId) {
+        let handle = DeviceHandle {
+            fabric_index: node.fab_idx,
+            node_id: node.node_id,
+        };
+        let mut offer = None;
+
+        loop {
+            Timer::after(DOWNLOAD_POLL).await;
+
+            let Some((started, last, percent)) = with(&self.ota_updates, |updates| {
+                let update = updates.get(&node.node_id)?;
+                let percent = match update.progress {
+                    OtaProgress::Offered { .. } => None,
+                    OtaProgress::Downloading { percent } => Some(percent),
+                    // Downloaded, or ended otherwise.
+                    _ => return None,
+                };
+
+                Some((update.started, update.last, percent))
+            }) else {
+                return;
+            };
+
+            // Another update since.
+            if *offer.get_or_insert(started) != started {
+                return;
+            }
+
+            let idle = Instant::now() - last;
+            if idle < DOWNLOAD_STALL {
+                continue;
+            }
+
+            let state = with_timeout(READ_TIMEOUT, self.controller.read_ota_update_state(handle))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten();
+
+            let Some(reason) = stalled(percent, idle, state) else {
+                continue;
+            };
+
+            // Unless another update started while the device was read.
+            let current = with(&self.ota_updates, |updates| {
+                updates.get(&node.node_id).map(|update| update.started)
+            });
+            if current == Some(started) {
+                (self.ota_events)(OtaEvent::Failed { node, reason });
+            }
+
+            return;
         }
     }
 
@@ -400,7 +485,7 @@ impl<'a, C: Crypto, S: KvBlobStore + MaybeSend, O: OtaImageStore> Ctx<'a, C, S, 
 
             // Up for less than since then: it restarted.
             let health = with_timeout(
-                APPLY_READ_TIMEOUT,
+                READ_TIMEOUT,
                 self.controller.read_health(handle, DiagSet::LIVE),
             )
             .await;
@@ -438,7 +523,7 @@ impl<'a, C: Crypto, S: KvBlobStore + MaybeSend, O: OtaImageStore> Ctx<'a, C, S, 
     /// Read a device's identity afresh into its listing; answers the version
     /// it runs.
     async fn refresh_identity_of(&self, handle: DeviceHandle) -> Option<u32> {
-        let ident = with_timeout(APPLY_READ_TIMEOUT, self.controller.read_basic_info(handle))
+        let ident = with_timeout(READ_TIMEOUT, self.controller.read_basic_info(handle))
             .await
             .ok()?;
         let running = ident.fingerprint.software_version?;
@@ -450,25 +535,31 @@ impl<'a, C: Crypto, S: KvBlobStore + MaybeSend, O: OtaImageStore> Ctx<'a, C, S, 
 }
 
 /// Hand each OTA event to the followers of that update, and track it; an
-/// update that ended loses its followers. A device told to apply an update goes
-/// to `apply_jobs`, to see whether it does.
+/// update that ended loses its followers. A device offered an image, or told to
+/// apply an update, goes to `jobs`, to see whether it does.
 // The events are `Send` and `Sync` with `send-sync` only.
 #[cfg_attr(not(feature = "send-sync"), allow(clippy::arc_with_non_send_sync))]
 pub(super) fn events(
     followers: Shared<Vec<OtaFollower>>,
     watchers: OtaWatchers,
     updates: Shared<BTreeMap<u64, TrackedUpdate>>,
-    apply_jobs: async_channel::Sender<ApplyJob>,
+    jobs: async_channel::Sender<OtaJob>,
 ) -> OtaEvents {
     Arc::new(move |event| {
         let event = with(&updates, |updates| not_applied(updates, event));
 
-        if let OtaEvent::Applying { node, version } = &event {
-            let _ = apply_jobs.try_send(ApplyJob {
-                node: *node,
-                version: *version,
-                since: Instant::now(),
-            });
+        match &event {
+            OtaEvent::Offered { node, .. } => {
+                let _ = jobs.try_send(OtaJob::Download(*node));
+            }
+            OtaEvent::Applying { node, version } => {
+                let _ = jobs.try_send(OtaJob::Apply(ApplyJob {
+                    node: *node,
+                    version: *version,
+                    since: Instant::now(),
+                }));
+            }
+            _ => {}
         }
 
         let moved = with(&updates, |updates| track(updates, &event));
@@ -554,6 +645,26 @@ fn not_applied(updates: &BTreeMap<u64, TrackedUpdate>, event: OtaEvent) -> OtaEv
             }
         }
         _ => OtaEvent::Applied { node, version },
+    }
+}
+
+/// Why a download that has stood still for `idle` failed, if it did: the
+/// device is idle again (it does not retry by itself), or `idle` is past
+/// [`DOWNLOAD_TIMEOUT`]. `percent` is how far it got, `None` if it never
+/// started; `state` is the device's `UpdateState`, `None` if not read.
+fn stalled(percent: Option<u8>, idle: Duration, state: Option<UpdateStateEnum>) -> Option<String> {
+    if state == Some(UpdateStateEnum::Idle) {
+        Some(match percent {
+            Some(percent) => format!("the device stopped the download at {percent}%"),
+            None => "the device did not start the download".into(),
+        })
+    } else if idle >= DOWNLOAD_TIMEOUT {
+        Some(format!(
+            "the download stood still for {} min",
+            DOWNLOAD_TIMEOUT.as_secs() / 60
+        ))
+    } else {
+        None
     }
 }
 
@@ -823,5 +934,34 @@ mod tests {
 
         assert!(update.in_progress());
         assert_eq!(update.remaining_secs(), Some(180));
+    }
+
+    #[test]
+    fn a_download_failed_once_the_device_is_idle_or_it_stood_still_too_long() {
+        let stall = DOWNLOAD_STALL;
+
+        assert_eq!(
+            stalled(Some(64), stall, Some(UpdateStateEnum::Idle)).as_deref(),
+            Some("the device stopped the download at 64%")
+        );
+        assert_eq!(
+            stalled(None, stall, Some(UpdateStateEnum::Idle)).as_deref(),
+            Some("the device did not start the download")
+        );
+
+        // Still at it (e.g. resuming), or not read.
+        assert_eq!(
+            stalled(Some(64), stall, Some(UpdateStateEnum::Downloading)),
+            None
+        );
+        assert_eq!(stalled(Some(64), stall, None), None);
+
+        assert!(stalled(
+            Some(64),
+            DOWNLOAD_TIMEOUT,
+            Some(UpdateStateEnum::Downloading)
+        )
+        .is_some());
+        assert!(stalled(Some(64), DOWNLOAD_TIMEOUT, None).is_some());
     }
 }

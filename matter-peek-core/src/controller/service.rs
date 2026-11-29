@@ -862,12 +862,12 @@ fn run<'a, C, S, O, N, M, R>(
     let ota_followers = ota::shared(Vec::new());
     let ota_watchers = ota::shared(Vec::new());
     let ota_updates = ota::shared(BTreeMap::new());
-    let (apply_jobs, apply_jobs_rx) = async_channel::unbounded();
+    let (ota_jobs, ota_jobs_rx) = async_channel::unbounded();
     let ota_events = ota::events(
         ota_followers.clone(),
         ota_watchers.clone(),
         ota_updates.clone(),
-        apply_jobs,
+        ota_jobs,
     );
     let ota = OtaProvider::new(ota, {
         let ota_events = ota_events.clone();
@@ -950,7 +950,7 @@ fn run<'a, C, S, O, N, M, R>(
     let main = async move {
         let mut ops = pin!(ctx.run_ops(service));
         let mut subs = pin!(ctx.run_subscriptions(sub_jobs_rx));
-        let mut applies = pin!(ctx.run_apply_jobs(apply_jobs_rx));
+        let mut ota_jobs = pin!(ctx.run_ota_jobs(ota_jobs_rx));
         let mut taken = pin!(ctx.run_check_ins(check_ins_rx));
         let mut keep_awake = pin!(ctx.run_stay_awake());
         let mut health_checks = pin!(ctx.run_health_checks());
@@ -959,7 +959,7 @@ fn run<'a, C, S, O, N, M, R>(
             &mut ops,
             select3(
                 &mut subs,
-                &mut applies,
+                &mut ota_jobs,
                 select3(&mut taken, &mut keep_awake, &mut health_checks),
             ),
         )

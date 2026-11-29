@@ -693,6 +693,7 @@ impl App {
             (_, None) => "Update".to_string(),
         };
         let applied = matches!(progress, Some(api::OtaProgress::Applied { .. }));
+        let failed = matches!(progress, Some(api::OtaProgress::Failed { .. }));
         // Announced, offered, downloading or applying: one at a time.
         let running = self.ota_announcing.contains(&node_id)
             || progress.is_some_and(api::OtaProgress::in_progress);
@@ -705,9 +706,9 @@ impl App {
             .map(|secs| format!(" · about {} left", display::duration(*secs)));
 
         html! {
-            <div class={classes!("device-update", applied.then_some("is-done"))}>
+            <div class={classes!("device-update", applied.then_some("is-done"), failed.then_some("is-failed"))}>
                 <span class="device-update-icon">
-                    { icon(if applied { Icon::CheckCircle } else { Icon::UpdateArrow }, 20) }
+                    { icon(if applied { Icon::CheckCircle } else if failed { Icon::XCircle } else { Icon::UpdateArrow }, 20) }
                 </span>
                 <div class="device-update-text">
                     <p class="device-update-title">{ title }</p>
@@ -735,7 +736,7 @@ impl App {
                         <button class="button is-small is-link" disabled={offline || running}
                             title={running.then_some("An update is under way")}
                             onclick={link.callback(move |_| Msg::OtaUpdate(node_id))}>
-                            { "Update" }
+                            { if failed { "Retry" } else { "Update" } }
                         </button>
                     </div>
                 }
