@@ -16,14 +16,15 @@ use rs_matter::crypto::{
 };
 use rs_matter::dm::clusters::decl::administrator_commissioning::{
     self, AdministratorCommissioningAttrResponses as _, AdministratorCommissioningCmdRequests as _,
-    CommissioningWindowStatusEnum,
+    CommissioningWindowStatusEnum, StatusCode,
 };
 use rs_matter::dm::clusters::decl::operational_credentials::{
     self, OperationalCredentialsAttrResponses as _,
 };
 use rs_matter::dm::EndptId;
-use rs_matter::error::Error;
-use rs_matter::im::{AttrPath, GenericPath, ImClient as _};
+use rs_matter::error::{Error, ErrorCode};
+use rs_matter::im::encoding::{CmdResp, InvokeResp, Status};
+use rs_matter::im::{AttrPath, GenericPath, IMStatusCode, ImClient as _};
 use rs_matter::pairing::qr::{no_optional_data, CommFlowType, Qr, QrPayload};
 use rs_matter::pairing::DiscoveryCapabilities;
 use rs_matter::sc::pase::Spake2pVerifierPassword;
@@ -101,7 +102,8 @@ pub async fn open<C: Crypto>(
     let exchange = Exchange::initiate(matter, &crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .invoke_with(Some(TIMED_TIMEOUT_MS), |msg| {
-            msg.timed_request(true)?
+            Ok(msg
+                .timed_request(true)?
                 .invoke_requests()?
                 .administrator_commissioning_inv()
                 .open_commissioning_window(ROOT_ENDPOINT)?
@@ -113,14 +115,18 @@ pub async fn open<C: Crypto>(
                 .end()?
                 .end()?
                 .end()?
-                .end()
+                .end()?)
         })
         .await?;
+    let status = chunk.response().and_then(failure);
     while let Some(next) = chunk.complete().await? {
         chunk = next;
     }
 
-    Ok(code)
+    match status? {
+        Some(status) => Err(status_error(&status)),
+        None => Ok(code),
+    }
 }
 
 /// Close the device's commissioning window, whoever opened it.
@@ -133,19 +139,30 @@ pub async fn revoke<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .invoke_with(Some(TIMED_TIMEOUT_MS), |msg| {
-            msg.timed_request(true)?
+            Ok(msg
+                .timed_request(true)?
                 .invoke_requests()?
                 .administrator_commissioning_inv()
                 .revoke_commissioning(ROOT_ENDPOINT)?
                 .end()?
-                .end()
+                .end()?)
         })
         .await?;
+    let status = chunk.response().and_then(failure);
     while let Some(next) = chunk.complete().await? {
         chunk = next;
     }
 
-    Ok(())
+    match status? {
+        // Closed already, e.g. by its timeout
+        Some(status)
+            if status.cluster_status == NonZeroU8::new(StatusCode::WindowNotOpen as u8) =>
+        {
+            Ok(())
+        }
+        Some(status) => Err(status_error(&status)),
+        None => Ok(()),
+    }
 }
 
 /// Read the device's commissioning window and fabrics, in one round trip.
@@ -181,9 +198,10 @@ pub async fn read<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(&paths)?
+            Ok(msg
+                .attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -312,9 +330,50 @@ fn passcode(mut next: impl FnMut() -> u32) -> u32 {
     }
 }
 
+/// The status the device failed the one command of `resp` with, or `None` if
+/// it ran the command. `resp` is `None` when the device answered with a
+/// `StatusResponse(Success)` in place of an `InvokeResponse`.
+fn failure(resp: Option<InvokeResp<'_>>) -> Result<Option<Status>, Error> {
+    let Some(resp) = resp else {
+        return Ok(None);
+    };
+
+    let cmd_resp = resp
+        .invoke_responses
+        .as_ref()
+        .ok_or(ErrorCode::InvalidData)?
+        .iter()
+        .next()
+        .ok_or(ErrorCode::InvalidData)??;
+
+    Ok(match cmd_resp {
+        CmdResp::Status(resp) if resp.status.status != IMStatusCode::Success => Some(resp.status),
+        // Data for a command that has none still means the device ran it
+        _ => None,
+    })
+}
+
+/// `status` as the closest legacy code. The cluster statuses of Administrator
+/// Commissioning come with `FAILURE`, so they are mapped on their own.
+fn status_error(status: &Status) -> Error {
+    let code = match status.cluster_status.map(NonZeroU8::get) {
+        // Another commissioning is in progress, e.g. a window someone else opened
+        Some(cluster) if cluster == StatusCode::Busy as u8 => ErrorCode::Busy,
+        Some(cluster) if cluster == StatusCode::PAKEParameterError as u8 => {
+            ErrorCode::InvalidCommand
+        }
+        _ => status.status.to_error_code().unwrap_or(ErrorCode::Failure),
+    };
+
+    code.into()
+}
+
 #[cfg(test)]
 mod tests {
     use rs_matter::crypto::test_only_crypto;
+    use rs_matter::im::encoding::CmdPath;
+    use rs_matter::tlv::{FromTLV, TLVElement, TLVTag, TLVWrite, ToTLV};
+    use rs_matter::utils::storage::WriteBuf;
 
     use super::*;
 
@@ -356,5 +415,66 @@ mod tests {
         assert!(qr.starts_with("MT:"));
         let rows = qr_rows(&qr).unwrap();
         assert!(rows.len() >= 21 && rows.iter().all(|row| row.len() == rows.len()));
+    }
+
+    #[test]
+    fn a_refused_command_fails() {
+        let mut buf = [0; 64];
+
+        let busy = NonZeroU8::new(StatusCode::Busy as u8);
+        let status = failure(Some(response(&mut buf, IMStatusCode::Failure, busy))).unwrap();
+        assert_eq!(status, Some(Status::new(IMStatusCode::Failure, busy)));
+        assert_eq!(status_error(&status.unwrap()).code(), ErrorCode::Busy);
+
+        let pake = NonZeroU8::new(StatusCode::PAKEParameterError as u8);
+        let status = failure(Some(response(&mut buf, IMStatusCode::Failure, pake))).unwrap();
+        assert_eq!(
+            status_error(&status.unwrap()).code(),
+            ErrorCode::InvalidCommand
+        );
+
+        let status = failure(Some(response(
+            &mut buf,
+            IMStatusCode::UnsupportedAccess,
+            None,
+        )));
+        assert_eq!(
+            status_error(&status.unwrap().unwrap()).code(),
+            ErrorCode::UnsupportedAccess
+        );
+    }
+
+    #[test]
+    fn a_command_that_ran_does_not_fail() {
+        let mut buf = [0; 64];
+
+        assert_eq!(failure(None).unwrap(), None);
+        let status = failure(Some(response(&mut buf, IMStatusCode::Success, None)));
+        assert_eq!(status.unwrap(), None);
+    }
+
+    /// An `InvokeResponse` with the one command status `status`, `cluster_status`.
+    fn response(
+        buf: &mut [u8],
+        status: IMStatusCode,
+        cluster_status: Option<NonZeroU8>,
+    ) -> InvokeResp<'_> {
+        let path = CmdPath::new(
+            Some(ROOT_ENDPOINT),
+            Some(administrator_commissioning::FULL_CLUSTER.id),
+            Some(administrator_commissioning::CommandId::OpenCommissioningWindow as _),
+        );
+
+        let mut wb = WriteBuf::new(buf);
+        wb.start_struct(&TLVTag::Anonymous).unwrap();
+        wb.start_array(&TLVTag::Context(1)).unwrap();
+        CmdResp::status_new(path, status, cluster_status, None)
+            .to_tlv(&TLVTag::Anonymous, &mut wb)
+            .unwrap();
+        wb.end_container().unwrap();
+        wb.end_container().unwrap();
+        let len = wb.get_tail();
+
+        InvokeResp::from_tlv(&TLVElement::new(&buf[..len])).unwrap()
     }
 }

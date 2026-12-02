@@ -313,9 +313,10 @@ impl<'a, C: Crypto> Controller<'a, C> {
             Exchange::initiate_for_session(self.matter.transport(), self.crypto, pase_session_id)?;
         let mut chunk = exchange
             .read_with(|msg| {
-                msg.attr_requests_from(&paths)?
+                Ok(msg
+                    .attr_requests_from(&paths)?
                     .fabric_filtered(false)?
-                    .end()
+                    .end()?)
             })
             .await?;
 
@@ -771,12 +772,13 @@ impl<'a, C: Crypto> Controller<'a, C> {
 
         let mut chunk = exchange
             .read_with(|msg| {
-                msg.attr_requests()?
+                Ok(msg
+                    .attr_requests()?
                     .operational_credentials_read()
                     .current_fabric_index(0)?
                     .end()?
                     .fabric_filtered(true)?
-                    .end()
+                    .end()?)
             })
             .await?;
 

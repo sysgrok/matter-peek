@@ -497,7 +497,7 @@ where
             return Err(ErrorCode::InvalidData.into());
         }
 
-        self.hasher.update(data)
+        Ok(self.hasher.update(data)?)
     }
 }
 
@@ -564,9 +564,10 @@ where
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(core::slice::from_ref(&path))?
+            Ok(msg
+                .attr_requests_from(core::slice::from_ref(&path))?
                 .fabric_filtered(true)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -609,9 +610,10 @@ where
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(core::slice::from_ref(&path))?
+            Ok(msg
+                .attr_requests_from(core::slice::from_ref(&path))?
                 .fabric_filtered(true)?
-                .end()
+                .end()?)
         })
         .await?;
 

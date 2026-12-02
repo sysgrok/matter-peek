@@ -30,7 +30,7 @@ use rs_matter::dm::clusters::decl::thread_network_diagnostics::{
 };
 use rs_matter::dm::EndptId;
 use rs_matter::error::Error;
-use rs_matter::im::{AttrPath, GenericPath, ImClient as _};
+use rs_matter::im::{AttrPath, GenericPath, ImClient as _, ImError};
 use rs_matter::sc::ExchangeInitiator as _;
 use rs_matter::transport::exchange::Exchange;
 use rs_matter::Matter;
@@ -111,7 +111,12 @@ async fn try_read_basic_info<C: Crypto>(
 
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
-        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
+        .read_with(|msg| {
+            Ok(msg
+                .attr_requests_from(&paths)?
+                .fabric_filtered(true)?
+                .end()?)
+        })
         .await?;
 
     // Each chunk carries some of the attributes; an attribute the device does
@@ -264,7 +269,7 @@ fn thread_role(role: RoutingRoleEnum) -> ThreadRole {
 /// Set `field` from the first report of a string attribute, if any.
 fn set_string<'a, I>(field: &mut String, mut iter: I)
 where
-    I: Iterator<Item = (EndptId, Result<rs_matter::tlv::Utf8Str<'a>, Error>)>,
+    I: Iterator<Item = (EndptId, Result<rs_matter::tlv::Utf8Str<'a>, ImError>)>,
 {
     if let Some((_, Ok(s))) = iter.next() {
         *field = s.to_string();
@@ -274,7 +279,7 @@ where
 /// Set `field` from the first report of a scalar attribute, if any.
 fn set<T, I>(field: &mut Option<T>, mut iter: I)
 where
-    I: Iterator<Item = (EndptId, Result<T, Error>)>,
+    I: Iterator<Item = (EndptId, Result<T, ImError>)>,
 {
     if let Some((_, Ok(v))) = iter.next() {
         *field = Some(v);

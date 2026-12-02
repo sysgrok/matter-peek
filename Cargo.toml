@@ -43,6 +43,12 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 socket2 = { version = "0.5", features = ["all"] }
 nix = { version = "0.30", features = ["net"] }
 
+# TEMPORARY - rs-matter `main`, until its next release. The published crates get
+# no patch, so publishing waits too.
+[patch.crates-io]
+rs-matter = { git = "https://github.com/project-chip/rs-matter" }
+rs-matter-codegen = { git = "https://github.com/project-chip/rs-matter" }
+
 # `--profile dist`: the executable to hand out, as small as it gets without
 # slowing the crypto down much (x86_64: 20.3 MB as `release`, 13.0 MB;
 # `opt-level = "z"` would save 0.6 MB more).

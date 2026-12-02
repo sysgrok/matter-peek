@@ -34,7 +34,7 @@ use rs_matter::dm::clusters::decl::wi_fi_network_diagnostics::{
 use rs_matter::dm::EndptId;
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::im::encoding::ReportDataResp;
-use rs_matter::im::{AttrPath, GenericPath, ImClient as _};
+use rs_matter::im::{AttrPath, GenericPath, ImClient as _, ImError};
 use rs_matter::sc::ExchangeInitiator as _;
 use rs_matter::tlv::Nullable;
 use rs_matter::transport::exchange::Exchange;
@@ -74,7 +74,12 @@ pub async fn read_network<C: Crypto>(
 
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
-        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
+        .read_with(|msg| {
+            Ok(msg
+                .attr_requests_from(&paths)?
+                .fabric_filtered(true)?
+                .end()?)
+        })
         .await?;
 
     let mut info = NetworkInfo::default();
@@ -638,7 +643,7 @@ pub(crate) fn status(status: NetworkCommissioningStatusEnum) -> NetworkStatus {
 fn nullable<T, U>(
     seen: &mut bool,
     field: &mut Option<U>,
-    mut iter: impl Iterator<Item = (EndptId, Result<Nullable<T>, Error>)>,
+    mut iter: impl Iterator<Item = (EndptId, Result<Nullable<T>, ImError>)>,
     f: impl FnOnce(T) -> U,
 ) {
     if let Some((_, Ok(value))) = iter.next() {
@@ -652,7 +657,7 @@ fn nullable<T, U>(
 fn plain<T>(
     seen: &mut bool,
     field: &mut Option<T>,
-    mut iter: impl Iterator<Item = (EndptId, Result<T, Error>)>,
+    mut iter: impl Iterator<Item = (EndptId, Result<T, ImError>)>,
 ) {
     if let Some((_, Ok(value))) = iter.next() {
         *seen = true;

@@ -247,7 +247,7 @@ pub(crate) fn read_qr_image(image: &[u8]) -> Result<String, PeekError> {
 
     let text = QrLuma::new(luma.as_raw(), luma.width() as _)
         .scan()
-        .map_err(|_| PeekError::failed("no Matter QR code found in the image"))?;
+        .ok_or_else(|| PeekError::failed("no Matter QR code found in the image"))?;
 
     // Only a Matter onboarding payload is a setup code.
     let mut buf = [0; 128];

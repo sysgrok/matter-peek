@@ -17,6 +17,7 @@ use rs_matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter::dm::EndptId;
 use rs_matter::error::Error;
 use rs_matter::im::encoding::ReportDataResp;
+use rs_matter::im::ImError;
 use rs_matter::sc::checkin::CheckIn;
 use rs_matter::sc::AsyncScHandler;
 use rs_matter::sc::ExchangeInitiator as _;
@@ -206,7 +207,7 @@ pub fn needs_refresh(client: &IcdClient) -> bool {
 fn first<T>(
     seen: &mut bool,
     field: &mut Option<T>,
-    mut iter: impl Iterator<Item = (EndptId, Result<T, Error>)>,
+    mut iter: impl Iterator<Item = (EndptId, Result<T, ImError>)>,
 ) {
     if let Some((_, Ok(value))) = iter.next() {
         *seen = true;

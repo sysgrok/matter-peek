@@ -33,7 +33,7 @@ use rs_matter::dm::clusters::decl::wi_fi_network_diagnostics as wifi_diag;
 use rs_matter::dm::EndptId;
 use rs_matter::error::Error;
 use rs_matter::im::encoding::{AttrResp, EventResp, ReportDataResp};
-use rs_matter::im::{AttrPath, EventPath, GenericPath, ImClient as _};
+use rs_matter::im::{AttrPath, EventPath, GenericPath, ImClient as _, ImError};
 use rs_matter::sc::ExchangeInitiator as _;
 use rs_matter::tlv::{FromTLV, TLVArray};
 use rs_matter::transport::exchange::Exchange;
@@ -190,9 +190,10 @@ pub(crate) async fn read_fabrics<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(&paths)?
+            Ok(msg
+                .attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -233,10 +234,11 @@ pub(crate) async fn read_check<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(&attrs)?
+            Ok(msg
+                .attr_requests_from(&attrs)?
                 .event_requests_from(&events)?
                 .fabric_filtered(true)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -354,7 +356,7 @@ fn network_fault(code: u8) -> NetworkFault {
 /// (an unsupported attribute surfaces as the iterator's `Err` arm).
 fn first<T, I>(mut iter: I) -> Option<T>
 where
-    I: Iterator<Item = (EndptId, Result<T, Error>)>,
+    I: Iterator<Item = (EndptId, Result<T, ImError>)>,
 {
     match iter.next() {
         Some((_, Ok(v))) => Some(v),
@@ -374,7 +376,8 @@ async fn read_general<C: Crypto>(
 
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests()?
+            Ok(msg
+                .attr_requests()?
                 .general_diagnostics_read()
                 .up_time(ROOT_ENDPOINT)?
                 .reboot_count(ROOT_ENDPOINT)?
@@ -385,7 +388,7 @@ async fn read_general<C: Crypto>(
                 .active_network_faults(ROOT_ENDPOINT)?
                 .end()?
                 .fabric_filtered(true)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -457,7 +460,12 @@ async fn read_software<C: Crypto>(
 
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
-        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
+        .read_with(|msg| {
+            Ok(msg
+                .attr_requests_from(&paths)?
+                .fabric_filtered(true)?
+                .end()?)
+        })
         .await?;
 
     let mut diag = SoftwareDiag::default();

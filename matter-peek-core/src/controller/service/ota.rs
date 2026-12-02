@@ -15,6 +15,7 @@ use log::{info, warn};
 use rs_matter::crypto::Crypto;
 use rs_matter::dm::clusters::ota_prov::OtaRequestorId;
 use rs_matter::dm::clusters::ota_req::UpdateStateEnum;
+use rs_matter::error::Error;
 use rs_matter::persist::KvBlobStore;
 use rs_matter::utils::futures::{select, Either};
 use rs_matter::utils::sync::blocking::Mutex;
@@ -135,6 +136,7 @@ impl<'a, C: Crypto, S: KvBlobStore + MaybeSend, O: OtaImageStore> Ctx<'a, C, S, 
 
         let upload = crypto
             .hash()
+            .map_err(Error::from)
             .and_then(|hasher| {
                 Ok(Upload {
                     verifier: OtaVerifier::new(hasher),

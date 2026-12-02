@@ -116,9 +116,10 @@ pub async fn read<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.attr_requests_from(&paths)?
+            Ok(msg
+                .attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -159,10 +160,11 @@ pub async fn read_events<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            msg.event_requests_from(&paths)?
+            Ok(msg
+                .event_requests_from(&paths)?
                 .event_filters_from(&filters)?
                 .fabric_filtered(false)?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -264,14 +266,15 @@ pub async fn write<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let handle = exchange
         .write_with(attr.timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            msg.timed_request(attr.timed)?
+            Ok(msg
+                .timed_request(attr.timed)?
                 .write_requests()?
                 .push()?
                 .path(endpoint, cluster, attr.id)?
                 .data(|w| values::write(w, &tag, value, &attr.value).map_err(invalid))?
                 .end()?
                 .end()?
-                .end()
+                .end()?)
         })
         .await?;
 
@@ -304,14 +307,15 @@ pub async fn invoke<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let chunk = exchange
         .invoke_with(cmd.timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            msg.timed_request(cmd.timed)?
+            Ok(msg
+                .timed_request(cmd.timed)?
                 .invoke_requests()?
                 .push()?
                 .path(endpoint, cluster, cmd.id)?
                 .data(|w| values::write_fields(w, &tag, fields, cmd.fields).map_err(invalid))?
                 .end()?
                 .end()?
-                .end()
+                .end()?)
         })
         .await?;
 

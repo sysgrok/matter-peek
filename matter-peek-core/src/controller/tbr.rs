@@ -61,7 +61,12 @@ pub async fn read<C: Crypto>(target: &Target<'_, '_, C>) -> Result<ThreadCluster
 
     let exchange = exchange(target).await?;
     let mut chunk = exchange
-        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
+        .read_with(|msg| {
+            Ok(msg
+                .attr_requests_from(&paths)?
+                .fabric_filtered(true)?
+                .end()?)
+        })
         .await?;
 
     loop {
@@ -178,14 +183,15 @@ pub async fn set_preferred<C: Crypto>(
         .await
         .map_err(|e| failed(step, e))?
         .write_with(None, |msg| {
-            msg.timed_request(false)?
+            Ok(msg
+                .timed_request(false)?
                 .write_requests()?
                 .push()?
                 .path(endpoint, DIRECTORY, DIRECTORY_PREFERRED)?
-                .data(|w| Ok(w.str(&tag, extended_pan_id)?))?
+                .data(|w| w.str(&tag, extended_pan_id))?
                 .end()?
                 .end()?
-                .end()
+                .end()?)
         })
         .await
         .map_err(|e| failed(step, e))?;
@@ -223,7 +229,8 @@ async fn invoke<C: Crypto>(
         .await
         .map_err(|e| failed(step, e))?
         .invoke_with(timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            msg.timed_request(timed)?
+            Ok(msg
+                .timed_request(timed)?
                 .invoke_requests()?
                 .push()?
                 .path(endpoint, cluster, cmd)?
@@ -232,11 +239,11 @@ async fn invoke<C: Crypto>(
                     if let Some(field) = field {
                         w.str(&TLVTag::Context(0), field)?;
                     }
-                    Ok(w.end_container()?)
+                    w.end_container()
                 })?
                 .end()?
                 .end()?
-                .end()
+                .end()?)
         })
         .await
         .map_err(|e| failed(step, e))?;

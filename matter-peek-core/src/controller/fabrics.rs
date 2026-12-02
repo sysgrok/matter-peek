@@ -381,6 +381,6 @@ fn republish_mdns(matter: &Matter<'_>) {
     matter.set_icd_advertisement(advertisement);
 }
 
-fn error(e: Error) -> String {
+fn error(e: impl core::fmt::Debug) -> String {
     format!("{e:?}")
 }
