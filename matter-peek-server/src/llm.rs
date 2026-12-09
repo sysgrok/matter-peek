@@ -1,6 +1,9 @@
 //! The model behind the assistant: an OpenAI-compatible API, over HTTP(S).
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use ureq::tls::TlsConfig;
 
 use matter_peek_core::api::agent::{Http, ModelConfig, Think};
 
@@ -29,10 +32,20 @@ pub struct Ureq(ureq::Agent);
 
 impl Ureq {
     pub fn new() -> Self {
+        // ring, as the store uses; rustls deprecates it only for lacking
+        // post-quantum key exchange.
+        #[allow(deprecated)]
+        let ring = Arc::new(rustls::crypto::ring::default_provider());
+
         let config = ureq::Agent::config_builder()
             // The body of an error status says why.
             .http_status_as_error(false)
             .timeout_global(Some(MODEL_TIMEOUT))
+            .tls_config(
+                TlsConfig::builder()
+                    .unversioned_rustls_crypto_provider(ring)
+                    .build(),
+            )
             .build();
 
         Self(config.into())

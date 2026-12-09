@@ -31,14 +31,17 @@ futures-util = { workspace = true }
 async-net = { workspace = true }
 async-tungstenite = { workspace = true }
 # The assistant's model, over HTTPS (rustls, with its own root certificates).
-ureq = "3.5"
+# rustls on ring, which the store uses anyway, rather than ureq's default
+# aws-lc-rs: a second crypto library, whose C does not link for aarch64 musl.
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The web UI's files are kept gzipped; a client that takes no gzip gets them
 # unpacked.
 flate2 = "1"
 # The API's access token, and the salts of the store's files.
 rand = { workspace = true }
-# The store's files: base64 on the wire, and sealed with a passphrase (rustls
-# already brings ring).
+# The store's files: base64 on the wire, and sealed with a passphrase (ring is
+# rustls' crypto too).
 base64 = "0.22"
 ring = "0.17"
 
