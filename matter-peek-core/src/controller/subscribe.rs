@@ -50,7 +50,7 @@ use rs_matter::crypto::Crypto;
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::im::encoding::{EventFilter, EventPath, ReportDataResp};
 use rs_matter::im::{
-    AttrPath, GenericPath, IMStatusCode, ImClient as _, ReportContext, ReportDataHandler,
+    AttrPath, GenericPath, ImClient as _, ImStatusErrorCode, ReportContext, ReportDataHandler,
     SubscribeOutcome, TxOutcome,
 };
 use rs_matter::sc::ExchangeInitiator as _;
@@ -431,7 +431,7 @@ impl ReportDataHandler for Reports {
         &self,
         ctx: impl ReportContext,
         report: &ReportDataResp<'_>,
-    ) -> Result<(), IMStatusCode> {
+    ) -> Result<(), ImStatusErrorCode> {
         let sub = ctx.subscription();
 
         let Some(slot) = sub
@@ -460,7 +460,7 @@ impl ReportDataHandler for Reports {
                 self.stray.notify();
             }
 
-            return Err(IMStatusCode::InvalidSubscription);
+            return Err(ImStatusErrorCode::InvalidSubscription);
         };
 
         let health = parse_health(report, slot.which);

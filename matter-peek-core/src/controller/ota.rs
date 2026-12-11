@@ -564,10 +564,9 @@ where
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(core::slice::from_ref(&path))?
+            msg.attr_requests_from(core::slice::from_ref(&path))?
                 .fabric_filtered(true)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -610,10 +609,9 @@ where
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(core::slice::from_ref(&path))?
+            msg.attr_requests_from(core::slice::from_ref(&path))?
                 .fabric_filtered(true)?
-                .end()?)
+                .end()
         })
         .await?;
 

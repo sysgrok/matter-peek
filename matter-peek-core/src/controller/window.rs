@@ -24,7 +24,7 @@ use rs_matter::dm::clusters::decl::operational_credentials::{
 use rs_matter::dm::EndptId;
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::im::encoding::{CmdResp, InvokeResp, Status};
-use rs_matter::im::{AttrPath, GenericPath, IMStatusCode, ImClient as _};
+use rs_matter::im::{AttrPath, GenericPath, ImClient as _, ImStatusCode};
 use rs_matter::pairing::qr::{no_optional_data, CommFlowType, Qr, QrPayload};
 use rs_matter::pairing::DiscoveryCapabilities;
 use rs_matter::sc::pase::Spake2pVerifierPassword;
@@ -102,8 +102,7 @@ pub async fn open<C: Crypto>(
     let exchange = Exchange::initiate(matter, &crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .invoke_with(Some(TIMED_TIMEOUT_MS), |msg| {
-            Ok(msg
-                .timed_request(true)?
+            msg.timed_request(true)?
                 .invoke_requests()?
                 .administrator_commissioning_inv()
                 .open_commissioning_window(ROOT_ENDPOINT)?
@@ -115,7 +114,7 @@ pub async fn open<C: Crypto>(
                 .end()?
                 .end()?
                 .end()?
-                .end()?)
+                .end()
         })
         .await?;
     let status = chunk.response().and_then(failure);
@@ -139,13 +138,12 @@ pub async fn revoke<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .invoke_with(Some(TIMED_TIMEOUT_MS), |msg| {
-            Ok(msg
-                .timed_request(true)?
+            msg.timed_request(true)?
                 .invoke_requests()?
                 .administrator_commissioning_inv()
                 .revoke_commissioning(ROOT_ENDPOINT)?
                 .end()?
-                .end()?)
+                .end()
         })
         .await?;
     let status = chunk.response().and_then(failure);
@@ -198,10 +196,9 @@ pub async fn read<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
+            msg.attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -347,7 +344,7 @@ fn failure(resp: Option<InvokeResp<'_>>) -> Result<Option<Status>, Error> {
         .ok_or(ErrorCode::InvalidData)??;
 
     Ok(match cmd_resp {
-        CmdResp::Status(resp) if resp.status.status != IMStatusCode::Success => Some(resp.status),
+        CmdResp::Status(resp) if resp.status.status != ImStatusCode::Success => Some(resp.status),
         // Data for a command that has none still means the device ran it
         _ => None,
     })
@@ -372,6 +369,7 @@ fn status_error(status: &Status) -> Error {
 mod tests {
     use rs_matter::crypto::test_only_crypto;
     use rs_matter::im::encoding::CmdPath;
+    use rs_matter::im::ImStatusErrorCode;
     use rs_matter::tlv::{FromTLV, TLVElement, TLVTag, TLVWrite, ToTLV};
     use rs_matter::utils::storage::WriteBuf;
 
@@ -422,12 +420,25 @@ mod tests {
         let mut buf = [0; 64];
 
         let busy = NonZeroU8::new(StatusCode::Busy as u8);
-        let status = failure(Some(response(&mut buf, IMStatusCode::Failure, busy))).unwrap();
-        assert_eq!(status, Some(Status::new(IMStatusCode::Failure, busy)));
+        let status = failure(Some(response(
+            &mut buf,
+            ImStatusErrorCode::Failure.into(),
+            busy,
+        )))
+        .unwrap();
+        assert_eq!(
+            status,
+            Some(Status::new(ImStatusErrorCode::Failure.into(), busy))
+        );
         assert_eq!(status_error(&status.unwrap()).code(), ErrorCode::Busy);
 
         let pake = NonZeroU8::new(StatusCode::PAKEParameterError as u8);
-        let status = failure(Some(response(&mut buf, IMStatusCode::Failure, pake))).unwrap();
+        let status = failure(Some(response(
+            &mut buf,
+            ImStatusErrorCode::Failure.into(),
+            pake,
+        )))
+        .unwrap();
         assert_eq!(
             status_error(&status.unwrap()).code(),
             ErrorCode::InvalidCommand
@@ -435,7 +446,7 @@ mod tests {
 
         let status = failure(Some(response(
             &mut buf,
-            IMStatusCode::UnsupportedAccess,
+            ImStatusErrorCode::UnsupportedAccess.into(),
             None,
         )));
         assert_eq!(
@@ -449,14 +460,14 @@ mod tests {
         let mut buf = [0; 64];
 
         assert_eq!(failure(None).unwrap(), None);
-        let status = failure(Some(response(&mut buf, IMStatusCode::Success, None)));
+        let status = failure(Some(response(&mut buf, ImStatusCode::Success, None)));
         assert_eq!(status.unwrap(), None);
     }
 
     /// An `InvokeResponse` with the one command status `status`, `cluster_status`.
     fn response(
         buf: &mut [u8],
-        status: IMStatusCode,
+        status: ImStatusCode,
         cluster_status: Option<NonZeroU8>,
     ) -> InvokeResp<'_> {
         let path = CmdPath::new(

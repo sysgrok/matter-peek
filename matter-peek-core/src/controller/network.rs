@@ -74,12 +74,7 @@ pub async fn read_network<C: Crypto>(
 
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
-        .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
-                .fabric_filtered(true)?
-                .end()?)
-        })
+        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
         .await?;
 
     let mut info = NetworkInfo::default();

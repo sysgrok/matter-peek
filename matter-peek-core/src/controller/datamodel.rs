@@ -14,9 +14,11 @@ use rs_matter::im::encoding::{
     AttrResp, CmdResp, EventDataTimestamp, EventFilter, EventPath, EventPriority, EventResp,
     ReportDataResp,
 };
-use rs_matter::im::{AttrDataTag, AttrPath, CmdDataTag, GenericPath, IMStatusCode, ImClient as _};
+use rs_matter::im::{
+    AttrDataTag, AttrPath, CmdDataTag, GenericPath, ImClient as _, ImStatusErrorCode,
+};
 use rs_matter::sc::ExchangeInitiator as _;
-use rs_matter::tlv::{TLVTag, TlvError};
+use rs_matter::tlv::{TLVTag, TlvError, TlvErrorCode};
 use rs_matter::transport::exchange::Exchange;
 use rs_matter::utils::storage::WriteBuf;
 use rs_matter::Matter;
@@ -116,10 +118,9 @@ pub async fn read<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
+            msg.attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -160,11 +161,10 @@ pub async fn read_events<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .event_requests_from(&paths)?
+            msg.event_requests_from(&paths)?
                 .event_filters_from(&filters)?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -266,24 +266,21 @@ pub async fn write<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let handle = exchange
         .write_with(attr.timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            Ok(msg
-                .timed_request(attr.timed)?
+            msg.timed_request(attr.timed)?
                 .write_requests()?
                 .push()?
                 .path(endpoint, cluster, attr.id)?
                 .data(|w| values::write(w, &tag, value, &attr.value).map_err(invalid))?
                 .end()?
                 .end()?
-                .end()?)
+                .end()
         })
         .await?;
 
     let resp = handle.response()?;
     for status in resp.write_responses.iter() {
         let status = status?;
-        if status.status.status != IMStatusCode::Success {
-            return Err(status_error(status.status.status).into());
-        }
+        status.status.status.result().map_err(status_error)?;
     }
 
     Ok(())
@@ -307,15 +304,14 @@ pub async fn invoke<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, dev.fabric_index, dev.node_id).await?;
     let chunk = exchange
         .invoke_with(cmd.timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            Ok(msg
-                .timed_request(cmd.timed)?
+            msg.timed_request(cmd.timed)?
                 .invoke_requests()?
                 .push()?
                 .path(endpoint, cluster, cmd.id)?
                 .data(|w| values::write_fields(w, &tag, fields, cmd.fields).map_err(invalid))?
                 .end()?
                 .end()?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -338,8 +334,10 @@ pub async fn invoke<C: Crypto>(
                 let name = response.map_or_else(|| format!("0x{id:02X}"), |r| r.name.to_string());
                 Some((name, fields))
             }
-            CmdResp::Status(status) if status.status.status == IMStatusCode::Success => None,
-            CmdResp::Status(status) => return Err(status_error(status.status.status).into()),
+            CmdResp::Status(status) => {
+                status.status.status.result().map_err(status_error)?;
+                None
+            }
         }
     };
 
@@ -429,13 +427,13 @@ fn check(f: impl FnOnce(&mut WriteBuf<'_>) -> Result<(), ValueError>) -> Result<
     f(&mut wb).map_err(|e| ModelError::Value(e.0))
 }
 
-fn invalid(e: ValueError) -> Error {
+fn invalid(e: ValueError) -> TlvError {
     log::warn!("datamodel: {}", e.0);
-    ErrorCode::InvalidData.into()
+    TlvErrorCode::Malformed.into()
 }
 
-fn status_error(status: IMStatusCode) -> Error {
-    status.to_error_code().unwrap_or(ErrorCode::Failure).into()
+fn status_error(status: ImStatusErrorCode) -> Error {
+    status.to_error_code().into()
 }
 
 fn describe(e: Error) -> String {

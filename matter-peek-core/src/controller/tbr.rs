@@ -10,7 +10,7 @@ use rs_matter::dm::clusters::decl::{thread_border_router_management, thread_netw
 use rs_matter::dm::EndptId;
 use rs_matter::error::{Error, ErrorCode};
 use rs_matter::im::encoding::{AttrResp, CmdResp};
-use rs_matter::im::{AttrPath, CmdDataTag, GenericPath, IMStatusCode, ImClient as _};
+use rs_matter::im::{AttrPath, CmdDataTag, GenericPath, ImClient as _, ImStatusErrorCode};
 use rs_matter::sc::ExchangeInitiator as _;
 use rs_matter::tlv::{TLVTag, TLVWrite};
 use rs_matter::transport::exchange::Exchange;
@@ -61,12 +61,7 @@ pub async fn read<C: Crypto>(target: &Target<'_, '_, C>) -> Result<ThreadCluster
 
     let exchange = exchange(target).await?;
     let mut chunk = exchange
-        .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
-                .fabric_filtered(true)?
-                .end()?)
-        })
+        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
         .await?;
 
     loop {
@@ -183,15 +178,14 @@ pub async fn set_preferred<C: Crypto>(
         .await
         .map_err(|e| failed(step, e))?
         .write_with(None, |msg| {
-            Ok(msg
-                .timed_request(false)?
+            msg.timed_request(false)?
                 .write_requests()?
                 .push()?
                 .path(endpoint, DIRECTORY, DIRECTORY_PREFERRED)?
                 .data(|w| w.str(&tag, extended_pan_id))?
                 .end()?
                 .end()?
-                .end()?)
+                .end()
         })
         .await
         .map_err(|e| failed(step, e))?;
@@ -199,9 +193,11 @@ pub async fn set_preferred<C: Crypto>(
     let resp = handle.response().map_err(|e| failed(step, e))?;
     for status in resp.write_responses.iter() {
         let status = status.map_err(|e| failed(step, e.into()))?;
-        if status.status.status != IMStatusCode::Success {
-            return Err(status_failed(step, status.status.status));
-        }
+        status
+            .status
+            .status
+            .result()
+            .map_err(|status| status_failed(step, status))?;
     }
 
     Ok(())
@@ -229,8 +225,7 @@ async fn invoke<C: Crypto>(
         .await
         .map_err(|e| failed(step, e))?
         .invoke_with(timed.then_some(TIMED_TIMEOUT_MS), |msg| {
-            Ok(msg
-                .timed_request(timed)?
+            msg.timed_request(timed)?
                 .invoke_requests()?
                 .push()?
                 .path(endpoint, cluster, cmd)?
@@ -243,7 +238,7 @@ async fn invoke<C: Crypto>(
                 })?
                 .end()?
                 .end()?
-                .end()?)
+                .end()
         })
         .await
         .map_err(|e| failed(step, e))?;
@@ -269,8 +264,14 @@ async fn invoke<C: Crypto>(
                     .map(<[u8]>::to_vec)
                     .map_err(|e| failed(step, e.into()))?,
             ),
-            CmdResp::Status(status) if status.status.status == IMStatusCode::Success => None,
-            CmdResp::Status(status) => return Err(status_failed(step, status.status.status)),
+            CmdResp::Status(status) => {
+                status
+                    .status
+                    .status
+                    .result()
+                    .map_err(|status| status_failed(step, status))?;
+                None
+            }
         }
     };
 
@@ -297,21 +298,25 @@ fn failed(step: &str, e: Error) -> PeekError {
 }
 
 /// What a status the device answered `step` with means here.
-fn status_failed(step: &str, status: IMStatusCode) -> PeekError {
+fn status_failed(step: &str, status: ImStatusErrorCode) -> PeekError {
     let why: String = match status {
-        IMStatusCode::InvalidInState if step == "SetActiveDatasetRequest" => {
+        ImStatusErrorCode::InvalidInState if step == "SetActiveDatasetRequest" => {
             "the border router has a Thread network already".into()
         }
-        IMStatusCode::InvalidInState if step == "AddNetwork" => {
+        ImStatusErrorCode::InvalidInState if step == "AddNetwork" => {
             "the directory has this network already, as recent or newer".into()
         }
-        IMStatusCode::FailSafeRequired => "the device wants an armed fail-safe".into(),
-        IMStatusCode::UnsupportedAccess => "the device refused: it wants an administrator".into(),
-        IMStatusCode::NotFound => "the directory has no such network".into(),
-        IMStatusCode::ConstraintError => "the dataset lacks something the device needs".into(),
-        IMStatusCode::ResourceExhausted => "the directory is full".into(),
-        IMStatusCode::Busy => "the device is busy with another change".into(),
-        IMStatusCode::Timeout => "the border router did not get onto the network in time".into(),
+        ImStatusErrorCode::FailSafeRequired => "the device wants an armed fail-safe".into(),
+        ImStatusErrorCode::UnsupportedAccess => {
+            "the device refused: it wants an administrator".into()
+        }
+        ImStatusErrorCode::NotFound => "the directory has no such network".into(),
+        ImStatusErrorCode::ConstraintError => "the dataset lacks something the device needs".into(),
+        ImStatusErrorCode::ResourceExhausted => "the directory is full".into(),
+        ImStatusErrorCode::Busy => "the device is busy with another change".into(),
+        ImStatusErrorCode::Timeout => {
+            "the border router did not get onto the network in time".into()
+        }
         status => format!("the device answered {status:?}"),
     };
 

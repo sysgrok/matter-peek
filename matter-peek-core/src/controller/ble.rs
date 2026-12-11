@@ -585,13 +585,12 @@ async fn read_network_type<C: Crypto>(
 
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests()?
+            msg.attr_requests()?
                 .network_commissioning_read()
                 .feature_map(ROOT_ENDPOINT_ID)?
                 .end()?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -637,13 +636,12 @@ async fn read_concurrent_connection<C: Crypto>(
 
         let mut chunk = exchange
             .read_with(|msg| {
-                Ok(msg
-                    .attr_requests()?
+                msg.attr_requests()?
                     .general_commissioning_read()
                     .supports_concurrent_connection(ROOT_ENDPOINT_ID)?
                     .end()?
                     .fabric_filtered(false)?
-                    .end()?)
+                    .end()
             })
             .await?;
 

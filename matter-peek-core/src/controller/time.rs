@@ -133,10 +133,9 @@ pub async fn read<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
+            msg.attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
     let ours_at = host_time();

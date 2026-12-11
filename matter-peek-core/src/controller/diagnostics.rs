@@ -190,10 +190,9 @@ pub(crate) async fn read_fabrics<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
+            msg.attr_requests_from(&paths)?
                 .fabric_filtered(false)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -234,11 +233,10 @@ pub(crate) async fn read_check<C: Crypto>(
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&attrs)?
+            msg.attr_requests_from(&attrs)?
                 .event_requests_from(&events)?
                 .fabric_filtered(true)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -376,8 +374,7 @@ async fn read_general<C: Crypto>(
 
     let mut chunk = exchange
         .read_with(|msg| {
-            Ok(msg
-                .attr_requests()?
+            msg.attr_requests()?
                 .general_diagnostics_read()
                 .up_time(ROOT_ENDPOINT)?
                 .reboot_count(ROOT_ENDPOINT)?
@@ -388,7 +385,7 @@ async fn read_general<C: Crypto>(
                 .active_network_faults(ROOT_ENDPOINT)?
                 .end()?
                 .fabric_filtered(true)?
-                .end()?)
+                .end()
         })
         .await?;
 
@@ -460,12 +457,7 @@ async fn read_software<C: Crypto>(
 
     let exchange = Exchange::initiate(matter, crypto, fab_idx, node_id).await?;
     let mut chunk = exchange
-        .read_with(|msg| {
-            Ok(msg
-                .attr_requests_from(&paths)?
-                .fabric_filtered(true)?
-                .end()?)
-        })
+        .read_with(|msg| msg.attr_requests_from(&paths)?.fabric_filtered(true)?.end())
         .await?;
 
     let mut diag = SoftwareDiag::default();
