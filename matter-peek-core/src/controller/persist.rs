@@ -137,7 +137,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
             icac_tier: matches!(ca.tier(), crate::ca::CaTier::Icac),
             signing_key: OctetsVec::from_vec(ca.signing_key().access().to_vec()),
         };
-        Persist::new(&self.kv).store_tlv(CA_KEY, wire)
+        Ok(Persist::new(&self.kv).store_tlv(CA_KEY, wire)?)
     }
 
     /// Load the persisted CA signing key + tier, if present. The key is returned
@@ -164,7 +164,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
     /// Forget the CA signing key of a single-fabric store, once moved into the
     /// fabric records.
     pub fn remove_ca(&self) -> Result<(), Error> {
-        self.kv.access(|kv, buf| kv.remove(CA_KEY, buf))
+        Ok(self.kv.access(|kv, buf| kv.remove(CA_KEY, buf))?)
     }
 
     /// Forget a fabric of ours that rs-matter persisted.
@@ -188,7 +188,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
                 .collect(),
         };
 
-        Persist::new(&self.kv).store_tlv(FABRICS_KEY, wire)
+        Ok(Persist::new(&self.kv).store_tlv(FABRICS_KEY, wire)?)
     }
 
     /// Load our fabrics and which is the default, if persisted.
@@ -239,7 +239,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
     /// scale).
     pub fn save_devices(&self, devices: &[StoredDevice]) -> Result<(), Error> {
         let wire = StoredDeviceList::from_model(devices);
-        Persist::new(&self.kv).store_tlv(DEVICES_KEY, wire)
+        Ok(Persist::new(&self.kv).store_tlv(DEVICES_KEY, wire)?)
     }
 
     /// Hand out a node ID for a new device: never one handed out before, nor one
@@ -282,7 +282,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
     }
 
     fn save_next_node_id(&self, node_id: u64) -> Result<(), Error> {
-        Persist::new(&self.kv).store_tlv(NEXT_NODE_ID_KEY, NextNodeId { node_id })
+        Ok(Persist::new(&self.kv).store_tlv(NEXT_NODE_ID_KEY, NextNodeId { node_id })?)
     }
 
     /// Our registrations for the Check-Ins of devices.
@@ -296,7 +296,8 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
 
     /// Replace our registrations for the Check-Ins of devices.
     pub fn save_icd_clients(&self, clients: &[IcdClient]) -> Result<(), Error> {
-        Persist::new(&self.kv).store_tlv(ICD_CLIENTS_KEY, IcdClientList::from_model(clients))
+        let wire = IcdClientList::from_model(clients);
+        Ok(Persist::new(&self.kv).store_tlv(ICD_CLIENTS_KEY, wire)?)
     }
 
     /// The networks commissions over Bluetooth gave devices, the newest first.
@@ -310,8 +311,8 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
 
     /// Replace the networks commissions over Bluetooth gave devices.
     pub fn save_networks(&self, networks: &[NetworkCredentials]) -> Result<(), Error> {
-        Persist::new(&self.kv)
-            .store_tlv(SAVED_NETWORKS_KEY, SavedNetworksBlob::from_model(networks))
+        Ok(Persist::new(&self.kv)
+            .store_tlv(SAVED_NETWORKS_KEY, SavedNetworksBlob::from_model(networks))?)
     }
 
     /// The assistant's model, if one is set.
@@ -329,10 +330,12 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
     pub fn save_assistant(&self, model: Option<&ModelConfig>) -> Result<(), Error> {
         match model {
             Some(model) => {
-                Persist::new(&self.kv).store_tlv(ASSISTANT_KEY, AssistantBlob::from_model(model))
+                Persist::new(&self.kv).store_tlv(ASSISTANT_KEY, AssistantBlob::from_model(model))?
             }
-            None => self.kv.access(|kv, buf| kv.remove(ASSISTANT_KEY, buf)),
+            None => self.kv.access(|kv, buf| kv.remove(ASSISTANT_KEY, buf))?,
         }
+
+        Ok(())
     }
 
     /// Replace the local tag set of the device with this `node_id`, persisting
@@ -802,6 +805,7 @@ mod tests {
     use alloc::string::ToString;
     use alloc::vec;
     use core::num::NonZeroU8;
+    use rs_matter::persist::PersistError;
 
     /// An in-memory [`KvBlobStore`] for tests — a `BTreeMap<u16, Vec<u8>>`. No
     /// filesystem, no device; exercises the real `ControllerStore` persistence
@@ -812,7 +816,11 @@ mod tests {
     }
 
     impl KvBlobStore for MemKv {
-        fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, Error> {
+        fn load<'a>(
+            &mut self,
+            key: u16,
+            buf: &'a mut [u8],
+        ) -> Result<Option<&'a [u8]>, PersistError> {
             match self.blobs.get(&key) {
                 Some(data) => {
                     buf[..data.len()].copy_from_slice(data);
@@ -822,12 +830,12 @@ mod tests {
             }
         }
 
-        fn store(&mut self, key: u16, data: &[u8], _buf: &mut [u8]) -> Result<(), Error> {
+        fn store(&mut self, key: u16, data: &[u8], _buf: &mut [u8]) -> Result<(), PersistError> {
             self.blobs.insert(key, data.to_vec());
             Ok(())
         }
 
-        fn remove(&mut self, key: u16, _buf: &mut [u8]) -> Result<(), Error> {
+        fn remove(&mut self, key: u16, _buf: &mut [u8]) -> Result<(), PersistError> {
             self.blobs.remove(&key);
             Ok(())
         }
