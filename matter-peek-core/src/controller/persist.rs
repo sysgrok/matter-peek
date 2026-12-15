@@ -125,7 +125,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
     /// Persist a (controller) fabric after commissioning, so CASE re-address
     /// survives a restart.
     pub fn save_fabric(&self, fabric: &rs_matter::fabric::Fabric) -> Result<(), Error> {
-        FabricPersist::new(&self.kv).store(fabric)
+        Ok(FabricPersist::new(&self.kv).store(fabric)?)
     }
 
     /// Persist the controller CA's signing key + tier (TLV). The cert chain is
@@ -169,7 +169,7 @@ impl<'a, S: KvBlobStore + MaybeSend> ControllerStore<'a, S> {
 
     /// Forget a fabric of ours that rs-matter persisted.
     pub fn remove_fabric(&self, fab_idx: core::num::NonZeroU8) -> Result<(), Error> {
-        FabricPersist::new(&self.kv).remove(fab_idx)
+        Ok(FabricPersist::new(&self.kv).remove(fab_idx)?)
     }
 
     /// Persist our fabrics and which is the default.
