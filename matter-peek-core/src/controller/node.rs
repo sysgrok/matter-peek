@@ -120,7 +120,8 @@ where
             Async(TimeSyncHandler::new(Dataver::new_rand(&mut rand), matter).adapt()),
         );
 
-    let buffers: MatterBuffers = MatterBuffers::new();
+    // Two for each handler, and one for the subscription reports
+    let buffers: MatterBuffers<{ 2 * HANDLERS + 1 }> = MatterBuffers::new();
     let state: InteractionModelState<3, 1024> = InteractionModelState::new();
     let kv = matter.kv(DummyKvBlobStore);
 
