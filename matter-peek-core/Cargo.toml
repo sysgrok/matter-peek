@@ -106,7 +106,7 @@ async-channel = { version = "2", optional = true, default-features = false }
 futures-util = { version = "0.3", optional = true, default-features = false, features = ["alloc"] }
 # Only for `CriticalSectionRawMutex`, the raw mutex of what the API handles share
 # with the service across threads, whether `send-sync` is on or not.
-embassy-sync = { version = "0.8", optional = true, default-features = false }
+embassy-sync = { version = "0.9", optional = true, default-features = false }
 # QR codes of any size (a Thread dataset's); rs-matter's own stop at what a
 # setup payload needs. rs-matter uses the same crate.
 qrcodegen-no-heap = { version = "1.8", optional = true }

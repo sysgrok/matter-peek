@@ -56,7 +56,7 @@ const OTA_PROVIDER_CLUSTER: Cluster<'static> = ota_prov::FULL_CLUSTER.with_attrs
 const TIME_SYNC_CLUSTER: Cluster<'static> = time_sync::cluster::<0>();
 
 /// How many exchanges our node handles at once.
-const HANDLERS: usize = 4;
+const HANDLERS: usize = 32;
 
 /// How often our clock is checked against the host's.
 const CLOCK_CHECK_SECS: u64 = 30;

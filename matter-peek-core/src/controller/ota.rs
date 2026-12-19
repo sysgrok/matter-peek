@@ -6,7 +6,6 @@
 //! update to it ([`OtaProvider::allow`]), the way Home Assistant does. The image
 //! files themselves come from an [`OtaStore`], which the platform supplies.
 
-use core::cell::RefCell;
 use core::num::NonZeroU8;
 
 use rs_matter::crypto::{Crypto, CryptoSensitive, Digest, HASH_LEN};
@@ -203,9 +202,9 @@ pub struct OtaProvider<S, F> {
     store: S,
     on_event: F,
     /// The nodes allowed to update, and to which image.
-    allowed: Mutex<RefCell<Vec<(OtaRequestorId, String)>>>,
+    allowed: Mutex<Vec<(OtaRequestorId, String)>>,
     /// The image being downloaded, and its last reported percentage.
-    progress: Mutex<RefCell<Option<(String, u8)>>>,
+    progress: Mutex<Option<(String, u8)>>,
 }
 
 impl<S, F> OtaProvider<S, F>
@@ -218,8 +217,8 @@ where
         Self {
             store,
             on_event,
-            allowed: Mutex::new(RefCell::new(Vec::new())),
-            progress: Mutex::new(RefCell::new(None)),
+            allowed: Mutex::new(Vec::new()),
+            progress: Mutex::new(None),
         }
     }
 
@@ -231,8 +230,6 @@ where
     /// Allow `node` to update to image `name`, the next time it asks.
     pub fn allow(&self, node: OtaRequestorId, name: &str) {
         self.allowed.lock(|allowed| {
-            let mut allowed = allowed.borrow_mut();
-
             allowed.retain(|(allowed, _)| *allowed != node);
             allowed.push((node, name.to_string()));
         });
@@ -242,7 +239,6 @@ where
     pub fn allowed(&self, node: OtaRequestorId) -> Option<String> {
         self.allowed.lock(|allowed| {
             allowed
-                .borrow()
                 .iter()
                 .find(|(allowed, _)| *allowed == node)
                 .map(|(_, name)| name.clone())
@@ -329,11 +325,8 @@ where
         _update_token: &[u8],
         software_version: u32,
     ) {
-        self.allowed.lock(|allowed| {
-            allowed
-                .borrow_mut()
-                .retain(|(allowed, _)| *allowed != requestor)
-        });
+        self.allowed
+            .lock(|allowed| allowed.retain(|(allowed, _)| *allowed != requestor));
 
         (self.on_event)(OtaEvent::Applied {
             node: requestor,
@@ -367,7 +360,6 @@ where
         let percent = (downloaded as u128 * 100 / size.max(1) as u128) as u8;
 
         let report = self.progress.lock(|progress| {
-            let mut progress = progress.borrow_mut();
             let report = progress
                 .as_ref()
                 .is_none_or(|(image, last)| image != name || *last != percent);
@@ -735,19 +727,19 @@ mod tests {
     }
 
     /// The events a provider told, in order.
-    struct Events(Mutex<RefCell<Vec<OtaEvent>>>);
+    struct Events(Mutex<Vec<OtaEvent>>);
 
     impl Events {
         fn new() -> Self {
-            Self(Mutex::new(RefCell::new(Vec::new())))
+            Self(Mutex::new(Vec::new()))
         }
 
         fn push(&self, event: OtaEvent) {
-            self.0.lock(|events| events.borrow_mut().push(event));
+            self.0.lock(|events| events.push(event));
         }
 
         fn all(&self) -> Vec<OtaEvent> {
-            self.0.lock(|events| events.borrow().clone())
+            self.0.lock(|events| events.clone())
         }
     }
 

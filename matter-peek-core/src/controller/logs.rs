@@ -19,7 +19,6 @@
 //! - `tests/diag_logs.rs` — the client receiver end.
 //! - `examples/src/bin/system_tests.rs` — the device/server end + BDX wiring.
 
-use core::cell::RefCell;
 use core::num::NonZeroU8;
 
 use log::{debug, info};
@@ -68,7 +67,7 @@ impl From<LogIntent> for IntentEnum {
 /// (This is the seam for the future consent-gated cloud upload: swap the
 /// in-memory `Vec` for a streaming HTTPS sink.)
 pub struct LogUploads {
-    state: Mutex<RefCell<State>>,
+    state: Mutex<State>,
 }
 
 struct State {
@@ -79,17 +78,17 @@ struct State {
 /// One request's upload.
 struct Slot {
     designator: String,
-    data: Mutex<RefCell<Vec<u8>>>,
+    data: Mutex<Vec<u8>>,
     done: Notification,
 }
 
 impl LogUploads {
     pub const fn new() -> Self {
         Self {
-            state: Mutex::new(RefCell::new(State {
+            state: Mutex::new(State {
                 next_id: 0,
                 slots: Vec::new(),
-            })),
+            }),
         }
     }
 
@@ -99,13 +98,12 @@ impl LogUploads {
     #[cfg_attr(not(feature = "send-sync"), allow(clippy::arc_with_non_send_sync))]
     fn register(&self) -> Registration<'_> {
         let slot = self.state.lock(|state| {
-            let mut state = state.borrow_mut();
             let id = state.next_id;
             state.next_id = id.wrapping_add(1);
 
             let slot = Arc::new(Slot {
                 designator: format!("matter-peek-{id}"),
-                data: Mutex::new(RefCell::new(Vec::new())),
+                data: Mutex::new(Vec::new()),
                 done: Notification::new(),
             });
             state.slots.push(slot.clone());
@@ -122,7 +120,6 @@ impl LogUploads {
     fn slot(&self, designator: &[u8]) -> Option<Arc<Slot>> {
         self.state.lock(|state| {
             state
-                .borrow()
                 .slots
                 .iter()
                 .find(|slot| slot.designator.as_bytes() == designator)
@@ -166,8 +163,7 @@ impl DiagLogsReceiver for LogUploads {
             if n == 0 {
                 break;
             }
-            slot.data
-                .lock(|data| data.borrow_mut().extend_from_slice(&buf[..n]));
+            slot.data.lock(|data| data.extend_from_slice(&buf[..n]));
         }
         slot.done.notify();
         Ok(())
@@ -181,12 +177,9 @@ struct Registration<'a> {
 
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
-        self.uploads.state.lock(|state| {
-            state
-                .borrow_mut()
-                .slots
-                .retain(|slot| !Arc::ptr_eq(slot, &self.slot))
-        });
+        self.uploads
+            .state
+            .lock(|state| state.slots.retain(|slot| !Arc::ptr_eq(slot, &self.slot)));
     }
 }
 
@@ -246,10 +239,7 @@ pub async fn retrieve_logs<C: Crypto>(
     )
     .await
     .map_err(|_| Error::from(ErrorCode::RxTimeout))?;
-    let bytes = upload
-        .slot
-        .data
-        .lock(|data| core::mem::take(&mut *data.borrow_mut()));
+    let bytes = upload.slot.data.lock(core::mem::take);
     info!("retrieved {} bytes over BDX", bytes.len());
     Ok(bytes)
 }

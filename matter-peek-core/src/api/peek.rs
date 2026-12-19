@@ -5,8 +5,6 @@
 //! Sync` and its futures are `Send`, so any thread (and UniFFI) may use it; the
 //! stack itself stays on the service's thread.
 
-use core::cell::Cell;
-
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -995,16 +993,16 @@ pub struct Service {
 pub(crate) type CancelSignal = Signal<bool, CriticalSectionRawMutex>;
 
 /// A flag that is set once, by any thread.
-struct Flag(Mutex<Cell<bool>, CriticalSectionRawMutex>);
+struct Flag(Mutex<bool, CriticalSectionRawMutex>);
 
 impl Flag {
     const fn new() -> Self {
-        Self(Mutex::new(Cell::new(false)))
+        Self(Mutex::new(false))
     }
 
     /// Set the flag; `true` if it was not set yet.
     fn set(&self) -> bool {
-        self.0.lock(|flag| !flag.replace(true))
+        self.0.lock(|flag| !core::mem::replace(flag, true))
     }
 }
 

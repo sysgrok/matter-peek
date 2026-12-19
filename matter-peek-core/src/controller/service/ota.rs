@@ -1,7 +1,5 @@
 //! OTA images and updates.
 
-use core::cell::RefCell;
-
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -71,7 +69,7 @@ pub(super) struct OtaFollower {
 
 /// What the OTA Provider's events update, from the node's tasks, and the
 /// service reads.
-pub(super) type Shared<T> = Arc<Mutex<RefCell<T>>>;
+pub(super) type Shared<T> = Arc<Mutex<T>>;
 
 /// What the OTA Provider tells of the updates, from the node's tasks.
 pub(super) trait OtaEventFn: Fn(OtaEvent) + MaybeSendSync {}
@@ -86,12 +84,12 @@ pub(super) type OtaWatchers = Shared<Vec<(u64, Arc<dyn OtaListener>)>>;
 
 /// A new [`Shared`] `value`.
 pub(super) fn shared<T>(value: T) -> Shared<T> {
-    Arc::new(Mutex::new(RefCell::new(value)))
+    Arc::new(Mutex::new(value))
 }
 
 /// Run `f` on the value of `shared`.
 fn with<T, R>(shared: &Shared<T>, f: impl FnOnce(&mut T) -> R) -> R {
-    shared.lock(|value| f(&mut value.borrow_mut()))
+    shared.lock(|value| f(value))
 }
 
 /// The latest OTA update of a device.

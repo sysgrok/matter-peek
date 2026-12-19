@@ -26,7 +26,6 @@ use rs_matter::persist::{
     KvBlobStore, KvBlobStoreAccess, Persist, SharedKvBlobStore, VENDOR_KEYS_START,
 };
 use rs_matter::tlv::{FromTLV, OctetsVec, TLVElement, ToTLV};
-use rs_matter::utils::cell::RefCell;
 use rs_matter::utils::sync::blocking::Mutex;
 use rs_matter::utils::sync::MaybeSend;
 
@@ -39,10 +38,10 @@ const KV_BUF_LEN: usize = 64 * 1024;
 
 /// The scratch buffer a [`ControllerStore`] lends to its [`SharedKvBlobStore`].
 ///
-/// rs-matter's `SharedKvBlobStore` borrows its buffer (`&'a Mutex<RefCell<…>>`)
+/// rs-matter's `SharedKvBlobStore` borrows its buffer (`&'a Mutex<…>`)
 /// rather than owning it, so the buffer must outlive the store. Callers own one
 /// of these (e.g. as a `static`/stack value) and hand it to [`ControllerStore`].
-pub type KvBuf = Mutex<RefCell<[u8; KV_BUF_LEN]>>;
+pub type KvBuf = Mutex<[u8; KV_BUF_LEN]>;
 
 /// Whether `keys` are those of a controller's store: it has our fabrics.
 #[cfg(feature = "std")]
@@ -52,7 +51,7 @@ pub fn is_controller_store(keys: impl IntoIterator<Item = u16>) -> bool {
 
 /// Allocate a fresh, zeroed [`KvBuf`] for a [`ControllerStore`].
 pub const fn kv_buf() -> KvBuf {
-    Mutex::new(RefCell::new([0u8; KV_BUF_LEN]))
+    Mutex::new([0u8; KV_BUF_LEN])
 }
 
 /// Our blobs live in the vendor-reserved key range so they never collide with

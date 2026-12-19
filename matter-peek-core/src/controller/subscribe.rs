@@ -39,7 +39,7 @@
 //! The transport pump (`matter.run(...)`) and the controller node
 //! ([`crate::node::run`], with the same [`Reports`]) must run in sibling tasks.
 
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::num::NonZeroU8;
 
 use futures_util::FutureExt as _;
@@ -348,17 +348,17 @@ impl SubState {
 /// subscription ID. Shared by [`subscribe`] and the controller node's
 /// responder ([`crate::node::run`]).
 pub struct Reports {
-    slots: Mutex<RefCell<Vec<Arc<Slot>>>>,
+    slots: Mutex<Vec<Arc<Slot>>>,
     /// The devices that reported for no subscription of ours, not yet taken.
-    strays: Mutex<RefCell<Vec<u64>>>,
+    strays: Mutex<Vec<u64>>,
     stray: Notification,
 }
 
 impl Reports {
     pub const fn new() -> Self {
         Self {
-            slots: Mutex::new(RefCell::new(Vec::new())),
-            strays: Mutex::new(RefCell::new(Vec::new())),
+            slots: Mutex::new(Vec::new()),
+            strays: Mutex::new(Vec::new()),
             stray: Notification::new(),
         }
     }
@@ -367,7 +367,7 @@ impl Reports {
     /// have, with no other of it: it is awake now.
     pub async fn wait_stray(&self) -> u64 {
         loop {
-            if let Some(node_id) = self.strays.lock(|strays| strays.borrow_mut().pop()) {
+            if let Some(node_id) = self.strays.lock(|strays| strays.pop()) {
                 return node_id;
             }
 
@@ -384,17 +384,16 @@ impl Reports {
             peer_node_id,
             which,
             coverage,
-            state: Mutex::new(RefCell::new(SlotState {
+            state: Mutex::new(SlotState {
                 subscription_id: None,
                 updates: Vec::new(),
                 model_updates: ModelUpdate::default(),
                 last_report: Instant::now(),
-            })),
+            }),
             received: Notification::new(),
         });
 
-        self.slots
-            .lock(|slots| slots.borrow_mut().push(slot.clone()));
+        self.slots.lock(|slots| slots.push(slot.clone()));
 
         Registration {
             reports: self,
@@ -406,7 +405,6 @@ impl Reports {
     /// it still being established, which this report is the first of.
     fn slot(&self, peer_node_id: u64, subscription_id: u32) -> Option<Arc<Slot>> {
         self.slots.lock(|slots| {
-            let slots = slots.borrow();
             let mut to_peer = slots
                 .iter()
                 .filter(|slot| slot.peer_node_id == peer_node_id);
@@ -446,10 +444,9 @@ impl ReportDataHandler for Reports {
             let peer = sub.peer_node_id;
             let ours = self
                 .slots
-                .lock(|slots| slots.borrow().iter().any(|slot| slot.peer_node_id == peer));
+                .lock(|slots| slots.iter().any(|slot| slot.peer_node_id == peer));
             let stray = !ours
                 && self.strays.lock(|strays| {
-                    let mut strays = strays.borrow_mut();
                     let new = !strays.contains(&peer);
                     if new {
                         strays.push(peer);
@@ -489,13 +486,13 @@ struct Slot {
     peer_node_id: u64,
     which: DiagSet,
     coverage: Coverage,
-    state: Mutex<RefCell<SlotState>>,
+    state: Mutex<SlotState>,
     received: Notification,
 }
 
 impl Slot {
     fn with<R>(&self, f: impl FnOnce(&mut SlotState) -> R) -> R {
-        self.state.lock(|state| f(&mut state.borrow_mut()))
+        self.state.lock(|state| f(state))
     }
 
     fn subscription_id(&self) -> Option<u32> {
@@ -522,11 +519,9 @@ struct Registration<'a> {
 
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
-        self.reports.slots.lock(|slots| {
-            slots
-                .borrow_mut()
-                .retain(|slot| !Arc::ptr_eq(slot, &self.slot))
-        });
+        self.reports
+            .slots
+            .lock(|slots| slots.retain(|slot| !Arc::ptr_eq(slot, &self.slot)));
     }
 }
 
